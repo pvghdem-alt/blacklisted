@@ -1,0 +1,233 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isOptionalInt(val, minVal, maxVal) {
+      return val == null || (val is int && val >= minVal && val <= maxVal);
+    }
+
+    function isValidWorkspaceConfig(data) {
+      return data.keys().hasAll(['seededDefaults', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['seededDefaults', 'createdAt', 'updatedAt']) &&
+        data.seededDefaults is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVendor(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'taxId', 'name', 'noTaxId', 'category', 'note',
+          'lastStatus', 'lastMinguoTime', 'lastRecordCount', 'lastVendorStatusText',
+          'lastPdfBatchId', 'lastPdfFilename', 'lastCheckedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'taxId', 'name', 'noTaxId', 'category', 'note',
+          'lastStatus', 'lastMinguoTime', 'lastRecordCount', 'lastVendorStatusText',
+          'lastPdfBatchId', 'lastPdfFilename', 'lastCheckedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'default' &&
+        data.taxId is string && data.taxId.size() <= 10 && data.taxId.matches('^[A-Z0-9]{0,10}$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.noTaxId is bool &&
+        data.category is string && data.category.size() <= 60 &&
+        data.note is string && data.note.size() <= 300 &&
+        data.lastStatus in ['unqueried', 'clean', 'rejected', 'error'] &&
+        isOptionalString(data.lastMinguoTime, 40) &&
+        isOptionalInt(data.lastRecordCount, 0, 1000) &&
+        isOptionalString(data.lastVendorStatusText, 120) &&
+        isOptionalString(data.lastPdfBatchId, 80) &&
+        isOptionalString(data.lastPdfFilename, 120) &&
+        isOptionalString(data.lastCheckedAt, 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBatch(data, batchId) {
+      return data.keys().hasAll([
+          'workspaceId', 'batchId', 'status', 'totalCount', 'completedCount',
+          'cleanCount', 'rejectedCount', 'errorCount', 'finishedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'batchId', 'status', 'totalCount', 'completedCount',
+          'cleanCount', 'rejectedCount', 'errorCount', 'finishedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'default' &&
+        data.batchId is string && data.batchId == batchId && data.batchId.size() <= 80 &&
+        data.status in ['running', 'completed', 'partial_error'] &&
+        data.totalCount is int && data.totalCount >= 1 && data.totalCount <= 100 &&
+        data.completedCount is int && data.completedCount >= 0 && data.completedCount <= data.totalCount &&
+        data.cleanCount is int && data.cleanCount >= 0 && data.cleanCount <= data.totalCount &&
+        data.rejectedCount is int && data.rejectedCount >= 0 && data.rejectedCount <= data.totalCount &&
+        data.errorCount is int && data.errorCount >= 0 && data.errorCount <= data.totalCount &&
+        isOptionalString(data.finishedAt, 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBatchItem(data, batchId) {
+      return data.keys().hasAll([
+          'workspaceId', 'batchId', 'vendorId', 'taxId', 'name', 'noTaxId',
+          'state', 'queryStatus', 'vendorStatusText', 'dataTime',
+          'recordCount', 'records', 'pdfFilename', 'pdfSizeBytes',
+          'errorMessage', 'completedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'batchId', 'vendorId', 'taxId', 'name', 'noTaxId',
+          'state', 'queryStatus', 'vendorStatusText', 'dataTime',
+          'recordCount', 'records', 'pdfFilename', 'pdfSizeBytes',
+          'errorMessage', 'completedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == 'default' &&
+        data.batchId is string && data.batchId == batchId && data.batchId.size() <= 80 &&
+        isValidId(data.vendorId) &&
+        data.taxId is string && data.taxId.size() <= 10 && data.taxId.matches('^[A-Z0-9]{0,10}$') &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.noTaxId is bool &&
+        data.state in ['pending', 'querying', 'generating_pdf', 'completed', 'failed'] &&
+        data.queryStatus in ['unqueried', 'clean', 'rejected', 'error'] &&
+        isOptionalString(data.vendorStatusText, 120) &&
+        isOptionalString(data.dataTime, 40) &&
+        data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 1000 &&
+        data.records is list && data.records.size() <= 50 && (data.records.size() == 0 || data.records[0] is map) &&
+        isOptionalString(data.pdfFilename, 120) &&
+        isOptionalInt(data.pdfSizeBytes, 0, 50000000) &&
+        isOptionalString(data.errorMessage, 500) &&
+        isOptionalString(data.completedAt, 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /config/{configId} {
+      allow get: if isValidId(configId) && configId == 'workspace';
+      allow list: if false;
+      allow create: if isValidId(configId) &&
+        configId == 'workspace' &&
+        isValidWorkspaceConfig(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(configId) &&
+        configId == 'workspace' &&
+        isValidWorkspaceConfig(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['seededDefaults', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /vendors/{vendorId} {
+      allow get: if isValidId(vendorId) && existing().workspaceId == 'default';
+      allow list: if existing().workspaceId == 'default';
+      allow create: if isValidId(vendorId) &&
+        isValidVendor(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(vendorId) &&
+        isValidVendor(incoming()) &&
+        existing().workspaceId == 'default' &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'taxId', 'name', 'noTaxId', 'category', 'note', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastStatus', 'lastMinguoTime', 'lastRecordCount', 'lastVendorStatusText',
+            'lastPdfBatchId', 'lastPdfFilename', 'lastCheckedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(vendorId) && existing().workspaceId == 'default';
+    }
+
+    match /batches/{batchId} {
+      allow get: if isValidId(batchId) && existing().workspaceId == 'default';
+      allow list: if existing().workspaceId == 'default';
+      allow create: if isValidId(batchId) &&
+        isValidBatch(incoming(), batchId) &&
+        incoming().status == 'running' &&
+        incoming().completedCount == 0 &&
+        incoming().cleanCount == 0 &&
+        incoming().rejectedCount == 0 &&
+        incoming().errorCount == 0 &&
+        incoming().finishedAt == null &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(batchId) &&
+        isValidBatch(incoming(), batchId) &&
+        existing().workspaceId == 'default' &&
+        existing().status == 'running' &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().batchId == existing().batchId &&
+        incoming().totalCount == existing().totalCount &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedCount', 'cleanCount', 'rejectedCount', 'errorCount', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'completedCount', 'cleanCount', 'rejectedCount', 'errorCount', 'finishedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(batchId) && existing().workspaceId == 'default';
+
+      match /items/{itemId} {
+        allow get: if isValidId(batchId) &&
+          isValidId(itemId) &&
+          existing().workspaceId == 'default' &&
+          exists(/databases/$(database)/documents/batches/$(batchId));
+        allow list: if existing().workspaceId == 'default' && existing().batchId == batchId;
+        allow create: if isValidId(batchId) &&
+          isValidId(itemId) &&
+          isValidBatchItem(incoming(), batchId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/batches/$(batchId));
+        allow update: if isValidId(batchId) &&
+          isValidId(itemId) &&
+          isValidBatchItem(incoming(), batchId) &&
+          !(existing().state in ['completed', 'failed']) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().batchId == existing().batchId &&
+          incoming().vendorId == existing().vendorId &&
+          incoming().taxId == existing().taxId &&
+          incoming().name == existing().name &&
+          incoming().noTaxId == existing().noTaxId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/batches/$(batchId)) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['state', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'state', 'queryStatus', 'vendorStatusText', 'dataTime', 'recordCount', 'records',
+              'pdfFilename', 'pdfSizeBytes', 'errorMessage', 'completedAt', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(batchId) &&
+          isValidId(itemId) &&
+          existing().workspaceId == 'default' &&
+          exists(/databases/$(database)/documents/batches/$(batchId));
+      }
+    }
+  }
+}

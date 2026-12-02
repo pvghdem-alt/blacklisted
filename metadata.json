@@ -1,0 +1,6 @@
+{
+  "name": "採購合規查詢台｜拒絕往來廠商批次查詢與PDF自動存檔",
+  "description": "串接政府電子採購網拒絕往來廠商公開查詢系統，提供廠商名冊管理、多選批次自動查詢與官方格式查詢結果PDF一鍵存檔工具。",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

@@ -1,0 +1,346 @@
+{
+  "entities": {
+    "WorkspaceConfig": {
+      "title": "WorkspaceConfig",
+      "description": "Shared workspace initialization flag.",
+      "type": "object",
+      "properties": {
+        "seededDefaults": {
+          "type": "boolean",
+          "description": "Whether initial sample vendors have been created."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when config was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when config was last updated."
+        }
+      },
+      "required": [
+        "seededDefaults",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Tracked vendor record for PCC rejected vendor compliance checks.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Shared workspace identifier."
+        },
+        "taxId": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]{0,10}$",
+          "description": "Taiwan Unified Business Number or foreign vendor code."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Registered vendor name."
+        },
+        "noTaxId": {
+          "type": "boolean",
+          "description": "Whether taxId is unavailable and queried by name only."
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Optional vendor category tag."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional compliance note."
+        },
+        "lastStatus": {
+          "type": "string",
+          "enum": ["unqueried", "clean", "rejected", "error"],
+          "description": "Most recent PCC compliance query status."
+        },
+        "lastMinguoTime": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Minguo timestamp from latest PCC query."
+        },
+        "lastRecordCount": {
+          "type": "integer",
+          "description": "Rejected record count from latest query."
+        },
+        "lastVendorStatusText": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Company status text returned by PCC."
+        },
+        "lastPdfBatchId": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Batch ID associated with latest query result."
+        },
+        "lastPdfFilename": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "PDF filename generated for latest query result."
+        },
+        "lastCheckedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp of latest check."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when vendor was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when vendor was updated."
+        }
+      },
+      "required": [
+        "workspaceId",
+        "taxId",
+        "name",
+        "noTaxId",
+        "category",
+        "note",
+        "lastStatus",
+        "lastMinguoTime",
+        "lastRecordCount",
+        "lastVendorStatusText",
+        "lastPdfBatchId",
+        "lastPdfFilename",
+        "lastCheckedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BatchJob": {
+      "title": "BatchJob",
+      "description": "Batch compliance query job metadata.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Shared workspace identifier."
+        },
+        "batchId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique batch job identifier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["running", "completed", "partial_error"],
+          "description": "Batch execution status."
+        },
+        "totalCount": {
+          "type": "integer",
+          "description": "Total number of vendors in batch (1-100)."
+        },
+        "completedCount": {
+          "type": "integer",
+          "description": "Number of completed items."
+        },
+        "cleanCount": {
+          "type": "integer",
+          "description": "Number of clean items."
+        },
+        "rejectedCount": {
+          "type": "integer",
+          "description": "Number of rejected items."
+        },
+        "errorCount": {
+          "type": "integer",
+          "description": "Number of failed items."
+        },
+        "finishedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO timestamp when batch completed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when batch started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when batch updated."
+        }
+      },
+      "required": [
+        "workspaceId",
+        "batchId",
+        "status",
+        "totalCount",
+        "completedCount",
+        "cleanCount",
+        "rejectedCount",
+        "errorCount",
+        "finishedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BatchItem": {
+      "title": "BatchItem",
+      "description": "Single vendor result within a batch query job.",
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Shared workspace identifier."
+        },
+        "batchId": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent batch identifier."
+        },
+        "vendorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Associated vendor document ID."
+        },
+        "taxId": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]{0,10}$",
+          "description": "Queried tax ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Queried vendor name."
+        },
+        "noTaxId": {
+          "type": "boolean",
+          "description": "Whether taxId was omitted."
+        },
+        "state": {
+          "type": "string",
+          "enum": ["pending", "querying", "generating_pdf", "completed", "failed"],
+          "description": "Item execution state."
+        },
+        "queryStatus": {
+          "type": "string",
+          "enum": ["unqueried", "clean", "rejected", "error"],
+          "description": "Compliance query outcome."
+        },
+        "vendorStatusText": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Company status text returned by PCC."
+        },
+        "dataTime": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Minguo data retrieval timestamp."
+        },
+        "recordCount": {
+          "type": "integer",
+          "description": "Number of rejected records found."
+        },
+        "records": {
+          "type": "array",
+          "description": "Bounded list of parsed rejected vendor records (max 50)."
+        },
+        "pdfFilename": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Suggested PDF filename."
+        },
+        "pdfSizeBytes": {
+          "type": "integer",
+          "description": "Optional PDF size in bytes."
+        },
+        "errorMessage": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Error message if query failed."
+        },
+        "completedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "ISO completion timestamp."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when item was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when item was updated."
+        }
+      },
+      "required": [
+        "workspaceId",
+        "batchId",
+        "vendorId",
+        "taxId",
+        "name",
+        "noTaxId",
+        "state",
+        "queryStatus",
+        "vendorStatusText",
+        "dataTime",
+        "recordCount",
+        "records",
+        "pdfFilename",
+        "pdfSizeBytes",
+        "errorMessage",
+        "completedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/WorkspaceConfig"
+      },
+      "description": "Shared workspace initialization flag."
+    },
+    "/vendors/{vendorId}": {
+      "schema": {
+        "$ref": "#/entities/Vendor"
+      },
+      "description": "Shared vendor roster entries (no login required)."
+    },
+    "/batches/{batchId}": {
+      "schema": {
+        "$ref": "#/entities/BatchJob"
+      },
+      "description": "Shared batch compliance query headers."
+    },
+    "/batches/{batchId}/items/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/BatchItem"
+      },
+      "description": "Per-vendor query results belonging to a batch job."
+    }
+  }
+}
