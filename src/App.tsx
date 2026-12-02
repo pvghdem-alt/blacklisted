@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Download,
@@ -45,6 +45,11 @@ import type {
   VendorQueryStatus,
 } from './types/pcc.ts';
 import { ApiClientError, apiDownloadFile, apiFetchJson } from './utils/apiClient.ts';
+import {
+  AUTO_REFRESH_INTERVAL_MS,
+  isRefreshDue,
+  shouldDeferAutoRefresh,
+} from './utils/autoRefresh.ts';
 import {
   formatMinguoDateTime,
   parseBulkVendorText,
@@ -109,6 +114,44 @@ export default function App() {
     text: string;
     needsReload?: boolean;
   } | null>(null);
+
+  const isBatchRunning = activeBatch?.status === 'running';
+  const hasOpenModal = vendorModalOpen || bulkImportOpen || Boolean(previewItem);
+  const [pendingAutoRefresh, setPendingAutoRefresh] = useState(false);
+  const refreshGuardRef = useRef({ isBatchRunning: false, hasOpenModal: false });
+  refreshGuardRef.current = { isBatchRunning, hasOpenModal };
+
+  useEffect(() => {
+    const startedAt = Date.now();
+    const attemptReload = () => {
+      if (shouldDeferAutoRefresh(refreshGuardRef.current)) {
+        setPendingAutoRefresh(true);
+        void fetch('/api/health', { cache: 'no-store' }).catch(() => {});
+        return;
+      }
+      window.location.reload();
+    };
+
+    const timerId = window.setTimeout(attemptReload, AUTO_REFRESH_INTERVAL_MS);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && isRefreshDue(startedAt, Date.now())) {
+        attemptReload();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingAutoRefresh) return;
+    if (!shouldDeferAutoRefresh({ isBatchRunning, hasOpenModal })) {
+      window.location.reload();
+    }
+  }, [pendingAutoRefresh, isBatchRunning, hasOpenModal]);
 
   useEffect(() => {
     if (!workspaceReady) return;
@@ -687,7 +730,6 @@ export default function App() {
     );
   }
 
-  const isBatchRunning = activeBatch?.status === 'running';
   const rejectedCount = vendors.filter((v) => v.lastStatus === 'rejected').length;
 
   return (
