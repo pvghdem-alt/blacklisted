@@ -5,6 +5,7 @@ import {
   parseBulkVendorText,
   parsePccResultHtml,
   sanitizePdfFilename,
+  validateMinguoDateTimeInput,
   validateVendorInput,
 } from './pccParser.ts';
 
@@ -168,4 +169,58 @@ test('buildOfficialPrintHtml matches official PCC print structure and colors', (
   assert.equal(html.includes('無符合條件資料'), true);
   assert.equal(html.includes('查詢判定：'), false);
 });
+
+test('validateMinguoDateTimeInput normalizes valid Minguo timestamps and rejects malformed input', () => {
+  const full = validateMinguoDateTimeInput(' 115/1/5   9:05 ');
+  assert.equal(full.valid, true);
+  assert.equal(full.normalized, '115/01/05 09:05');
+
+  const withSec = validateMinguoDateTimeInput('115/12/08 14:30:45');
+  assert.equal(withSec.valid, true);
+  assert.equal(withSec.normalized, '115/12/08 14:30:45');
+
+  const dateOnly = validateMinguoDateTimeInput('115/12/8');
+  assert.equal(dateOnly.valid, true);
+  assert.equal(dateOnly.normalized, '115/12/08');
+
+  assert.equal(validateMinguoDateTimeInput('').valid, false);
+  assert.equal(validateMinguoDateTimeInput('2026-12-08').valid, false);
+  assert.equal(validateMinguoDateTimeInput('115/13/08 10:00').valid, false);
+  assert.equal(validateMinguoDateTimeInput('115/12/08 25:00').valid, false);
+});
+
+const SAMPLE_UNREGISTERED_TAXID_HTML = `
+<div id="printArea">
+  <table>
+    <tbody>
+      <tr><td>查詢特定條件為</td></tr>
+      <tr><td>廠商代碼： 12345678 <br> (公司登記或商業登記查無登記資料)</td></tr>
+      <tr><td>廠商名稱： 332</td></tr>
+    </tbody>
+  </table>
+  <span id="dataTime">115/12/08 15:37</span>
+  <table id="rvvo">
+    <thead><tr><th>項次</th></tr></thead>
+    <tbody><tr class="empty"><td colspan="10">無符合條件資料</td></tr></tbody>
+  </table>
+  <span id="pagebanner">共有<span class="red"> 0 </span>筆資料</span>
+</div>`;
+
+test('parsePccResultHtml extracts unregistered taxId note and omits vendorStatusText when absent', () => {
+  const res = parsePccResultHtml(SAMPLE_UNREGISTERED_TAXID_HTML, {
+    taxId: '12345678',
+    name: '332',
+  });
+  assert.equal(res.taxId, '12345678');
+  assert.equal(res.name, '332');
+  assert.equal(res.vendorStatusText, '');
+  assert.equal(res.taxIdNote, '公司登記或商業登記查無登記資料');
+
+  const html = buildOfficialPrintHtml(res, '115/12/08 15:37');
+  assert.equal(html.includes('(公司登記或商業登記查無登記資料)'), true);
+  assert.equal(html.includes('廠商現況：'), false);
+  assert.equal(html.includes('( 332 )'), false);
+});
+
+
 

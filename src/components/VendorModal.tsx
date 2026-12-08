@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { Clock, FileDown, X } from 'lucide-react';
 import type { Vendor } from '../types/pcc.ts';
-import { validateVendorInput } from '../utils/pccParser.ts';
+import {
+  formatMinguoDateTime,
+  validateMinguoDateTimeInput,
+  validateVendorInput,
+} from '../utils/pccParser.ts';
 
 interface VendorModalProps {
   open: boolean;
@@ -14,6 +18,8 @@ interface VendorModalProps {
     noTaxId: boolean;
     category: string;
     note: string;
+    lastMinguoTime?: string | null;
+    regeneratePdf?: boolean;
   }) => Promise<void>;
 }
 
@@ -23,9 +29,21 @@ export function VendorModal({ open, editingVendor, onClose, onSave }: VendorModa
   const [noTaxId, setNoTaxId] = useState(false);
   const [category, setCategory] = useState('');
   const [note, setNote] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<{ taxId?: string; name?: string }>({});
+  const [dataTime, setDataTime] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{
+    taxId?: string;
+    name?: string;
+    dataTime?: string;
+  }>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingMode, setSubmittingMode] = useState<'save' | 'pdf' | null>(null);
+
+  const hasExistingResult = Boolean(
+    editingVendor &&
+      editingVendor.lastPdfBatchId &&
+      editingVendor.lastPdfFilename &&
+      (editingVendor.lastStatus === 'clean' || editingVendor.lastStatus === 'rejected')
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -35,31 +53,50 @@ export function VendorModal({ open, editingVendor, onClose, onSave }: VendorModa
       setNoTaxId(editingVendor.noTaxId);
       setCategory(editingVendor.category);
       setNote(editingVendor.note);
+      setDataTime(editingVendor.lastMinguoTime ?? '');
     } else {
       setTaxId('');
       setName('');
       setNoTaxId(false);
       setCategory('');
       setNote('');
+      setDataTime('');
     }
     setFieldErrors({});
     setSubmitError(null);
+    setSubmittingMode(null);
   }, [open, editingVendor]);
 
   if (!open) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitForm = async (regeneratePdf: boolean) => {
     setSubmitError(null);
 
     const check = validateVendorInput({ taxId, name, noTaxId });
-    if (!check.valid) {
-      setFieldErrors(check.errors);
+    const nextErrors: { taxId?: string; name?: string; dataTime?: string } = {
+      ...check.errors,
+    };
+
+    let normalizedDataTime: string | null | undefined = undefined;
+    if (editingVendor && hasExistingResult) {
+      const trimmedTime = dataTime.trim();
+      if (regeneratePdf || trimmedTime !== (editingVendor.lastMinguoTime ?? '').trim()) {
+        const timeCheck = validateMinguoDateTimeInput(trimmedTime);
+        if (!timeCheck.valid) {
+          nextErrors.dataTime = timeCheck.error;
+        } else {
+          normalizedDataTime = timeCheck.normalized;
+        }
+      }
+    }
+
+    if (nextErrors.taxId || nextErrors.name || nextErrors.dataTime) {
+      setFieldErrors(nextErrors);
       return;
     }
 
     setFieldErrors({});
-    setSubmitting(true);
+    setSubmittingMode(regeneratePdf ? 'pdf' : 'save');
     try {
       await onSave({
         id: editingVendor?.id,
@@ -68,14 +105,23 @@ export function VendorModal({ open, editingVendor, onClose, onSave }: VendorModa
         noTaxId,
         category: category.trim(),
         note: note.trim(),
+        ...(normalizedDataTime !== undefined ? { lastMinguoTime: normalizedDataTime } : {}),
+        regeneratePdf,
       });
       onClose();
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : '儲存失敗，請稍後再試');
     } finally {
-      setSubmitting(false);
+      setSubmittingMode(null);
     }
   };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitForm(false);
+  };
+
+  const isBusy = submittingMode !== null;
 
   return (
     <div
@@ -186,21 +232,95 @@ export function VendorModal({ open, editingVendor, onClose, onSave }: VendorModa
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
+          {editingVendor && (
+            <div className="pt-4 border-t border-slate-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="vendor-data-time"
+                  className="block text-sm font-medium text-slate-700"
+                >
+                  資料取得時間（民國年，用於 PDF 產出）
+                </label>
+                {hasExistingResult && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDataTime(formatMinguoDateTime());
+                      setFieldErrors((prev) => ({ ...prev, dataTime: undefined }));
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 transition-colors whitespace-nowrap"
+                  >
+                    <Clock className="w-3 h-3" aria-hidden="true" />
+                    <span>帶入目前時間</span>
+                  </button>
+                )}
+              </div>
+
+              {hasExistingResult ? (
+                <>
+                  <input
+                    id="vendor-data-time"
+                    type="text"
+                    value={dataTime}
+                    onChange={(e) => {
+                      setDataTime(e.target.value);
+                      if (fieldErrors.dataTime) {
+                        setFieldErrors((prev) => ({ ...prev, dataTime: undefined }));
+                      }
+                    }}
+                    placeholder="例如：115/12/08 14:30"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
+                  />
+                  {fieldErrors.dataTime && (
+                    <p className="text-xs text-red-600">{fieldErrors.dataTime}</p>
+                  )}
+                  <p className="text-xs text-slate-500">
+                    格式範例：115/12/08 14:30；修正後點擊「儲存並重新產出 PDF」即可依新時間重新下載 PDF。
+                  </p>
+                </>
+              ) : (
+                <p className="px-3 py-2 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-md">
+                  此廠商尚未有查詢存檔紀錄，完成首次查詢後即可於此修正「資料取得時間」並重新產出 PDF。
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-4 border-t border-slate-200">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
+              disabled={isBusy}
+              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-60 transition-colors whitespace-nowrap"
             >
               取消
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-800 rounded-md hover:bg-blue-900 disabled:opacity-60 transition-colors whitespace-nowrap"
+              disabled={isBusy}
+              className={`px-4 py-2 text-sm font-medium rounded-md disabled:opacity-60 transition-colors whitespace-nowrap ${
+                hasExistingResult
+                  ? 'text-slate-700 bg-white border border-slate-300 hover:bg-slate-50'
+                  : 'text-white bg-blue-800 hover:bg-blue-900'
+              }`}
             >
-              {submitting ? '儲存中...' : editingVendor ? '儲存變更' : '加入名冊'}
+              {submittingMode === 'save'
+                ? '儲存中...'
+                : editingVendor
+                ? '儲存變更'
+                : '加入名冊'}
             </button>
+            {hasExistingResult && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void submitForm(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-blue-800 rounded-md hover:bg-blue-900 disabled:opacity-60 transition-colors whitespace-nowrap"
+              >
+                <FileDown className="w-4 h-4" aria-hidden="true" />
+                <span>{submittingMode === 'pdf' ? '產出 PDF 中...' : '儲存並重新產出 PDF'}</span>
+              </button>
+            )}
           </div>
         </form>
       </div>

@@ -15,6 +15,7 @@ export const BLUEPRINT_LIMITS = {
   CATEGORY_MAX: 60,
   NOTE_MAX: 300,
   STATUS_TEXT_MAX: 120,
+  TAX_ID_NOTE_MAX: 160,
   TIME_MAX: 40,
   FILENAME_MAX: 120,
   ERROR_MAX: 500,
@@ -142,6 +143,7 @@ export function buildVendorEditData(input: {
   noTaxId?: boolean;
   category?: string;
   note?: string;
+  lastMinguoTime?: string | null;
 }) {
   const noTaxId = Boolean(input.noTaxId);
   const taxId = sanitizeTaxId(input.taxId, noTaxId);
@@ -151,13 +153,22 @@ export function buildVendorEditData(input: {
     throw new Error(check.errors.taxId || check.errors.name || '廠商資料格式錯誤');
   }
 
-  return {
+  const base = {
     taxId,
     name,
     noTaxId,
     category: clampString(input.category, BLUEPRINT_LIMITS.CATEGORY_MAX),
     note: clampString(input.note, BLUEPRINT_LIMITS.NOTE_MAX),
   };
+
+  if (input.lastMinguoTime !== undefined) {
+    return {
+      ...base,
+      lastMinguoTime: clampOptionalString(input.lastMinguoTime, BLUEPRINT_LIMITS.TIME_MAX),
+    };
+  }
+
+  return base;
 }
 
 export function buildVendorResultUpdateData(params: {
@@ -165,6 +176,7 @@ export function buildVendorResultUpdateData(params: {
   lastMinguoTime: string | null;
   lastRecordCount: number | null;
   lastVendorStatusText: string | null;
+  lastTaxIdNote?: string | null;
   lastPdfBatchId: string | null;
   lastPdfFilename: string | null;
   lastCheckedAt: string | null;
@@ -181,6 +193,7 @@ export function buildVendorResultUpdateData(params: {
       params.lastVendorStatusText,
       BLUEPRINT_LIMITS.STATUS_TEXT_MAX
     ),
+    lastTaxIdNote: clampOptionalString(params.lastTaxIdNote, BLUEPRINT_LIMITS.TAX_ID_NOTE_MAX),
     lastPdfBatchId: clampOptionalString(params.lastPdfBatchId, BLUEPRINT_LIMITS.BATCH_ID_MAX),
     lastPdfFilename: clampOptionalString(params.lastPdfFilename, BLUEPRINT_LIMITS.FILENAME_MAX),
     lastCheckedAt: clampOptionalString(params.lastCheckedAt, BLUEPRINT_LIMITS.TIME_MAX),
@@ -220,6 +233,7 @@ export function buildBatchItemCreateData(batchId: string, vendor: Vendor) {
     state: 'pending' as const,
     queryStatus: 'unqueried' as const,
     vendorStatusText: null as string | null,
+    taxIdNote: null as string | null,
     dataTime: null as string | null,
     recordCount: 0,
     records: [] as PccRejectedRecord[],
@@ -233,6 +247,7 @@ export function buildBatchItemCreateData(batchId: string, vendor: Vendor) {
 export function buildBatchItemSuccessData(params: {
   queryStatus: 'clean' | 'rejected';
   vendorStatusText: string;
+  taxIdNote?: string | null;
   dataTime: string;
   recordCount: number;
   records: PccRejectedRecord[];
@@ -243,6 +258,7 @@ export function buildBatchItemSuccessData(params: {
     state: 'completed' as const,
     queryStatus: params.queryStatus,
     vendorStatusText: clampOptionalString(params.vendorStatusText, BLUEPRINT_LIMITS.STATUS_TEXT_MAX),
+    taxIdNote: clampOptionalString(params.taxIdNote, BLUEPRINT_LIMITS.TAX_ID_NOTE_MAX),
     dataTime: clampOptionalString(params.dataTime, BLUEPRINT_LIMITS.TIME_MAX),
     recordCount: Math.max(0, Math.min(1000, Math.trunc(params.recordCount))),
     records: sanitizeBatchRecords(params.records),
@@ -250,6 +266,18 @@ export function buildBatchItemSuccessData(params: {
     pdfSizeBytes: null as number | null,
     errorMessage: null as string | null,
     completedAt: clampOptionalString(params.completedAt, BLUEPRINT_LIMITS.TIME_MAX),
+  };
+}
+
+export function buildBatchItemDataTimeUpdateData(dataTime: string, completedAt: string) {
+  const safeDataTime = clampString(dataTime, BLUEPRINT_LIMITS.TIME_MAX);
+  if (!safeDataTime) {
+    throw new Error('請提供有效的資料取得時間');
+  }
+  const safeCompletedAt = clampOptionalString(completedAt, BLUEPRINT_LIMITS.TIME_MAX);
+  return {
+    dataTime: safeDataTime,
+    completedAt: safeCompletedAt,
   };
 }
 

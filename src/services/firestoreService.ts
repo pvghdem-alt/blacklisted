@@ -23,6 +23,7 @@ import {
   WORKSPACE_ID,
   buildBatchCreateData,
   buildBatchItemCreateData,
+  buildBatchItemDataTimeUpdateData,
   buildBatchItemErrorData,
   buildBatchItemSuccessData,
   buildVendorCreateData,
@@ -57,6 +58,7 @@ function mapVendorDoc(id: string, data: Record<string, unknown>): Vendor {
     lastRecordCount: typeof data.lastRecordCount === 'number' ? data.lastRecordCount : null,
     lastVendorStatusText:
       typeof data.lastVendorStatusText === 'string' ? data.lastVendorStatusText : null,
+    lastTaxIdNote: typeof data.lastTaxIdNote === 'string' ? data.lastTaxIdNote : null,
     lastPdfBatchId: typeof data.lastPdfBatchId === 'string' ? data.lastPdfBatchId : null,
     lastPdfFilename: typeof data.lastPdfFilename === 'string' ? data.lastPdfFilename : null,
   };
@@ -71,6 +73,7 @@ function mapBatchItemDoc(data: Record<string, unknown>): BatchItemResult {
     state: (data.state as BatchItemResult['state']) || 'pending',
     queryStatus: (data.queryStatus as VendorQueryStatus) || 'unqueried',
     vendorStatusText: typeof data.vendorStatusText === 'string' ? data.vendorStatusText : null,
+    taxIdNote: typeof data.taxIdNote === 'string' ? data.taxIdNote : null,
     dataTime: typeof data.dataTime === 'string' ? data.dataTime : null,
     recordCount: typeof data.recordCount === 'number' ? data.recordCount : 0,
     records: Array.isArray(data.records) ? (data.records as BatchItemResult['records']) : [],
@@ -353,10 +356,64 @@ export async function updateVendorDoc(
     noTaxId: boolean;
     category: string;
     note: string;
+    lastMinguoTime?: string | null;
+    lastPdfBatchId?: string | null;
+    syncBatchItemTime?: boolean;
   }
-): Promise<void> {
-  const payload = buildVendorEditData(input);
+): Promise<BatchItemResult | null> {
+  const payload = buildVendorEditData({
+    taxId: input.taxId,
+    name: input.name,
+    noTaxId: input.noTaxId,
+    category: input.category,
+    note: input.note,
+    ...(input.lastMinguoTime !== undefined ? { lastMinguoTime: input.lastMinguoTime } : {}),
+  });
   const path = `vendors/${vendorId}`;
+  const normalizedDataTime =
+    'lastMinguoTime' in payload && typeof payload.lastMinguoTime === 'string'
+      ? payload.lastMinguoTime
+      : null;
+
+  if (input.syncBatchItemTime && input.lastPdfBatchId && normalizedDataTime) {
+    const itemRef = doc(db, 'batches', input.lastPdfBatchId, 'items', vendorId);
+    const itemPath = `batches/${input.lastPdfBatchId}/items/${vendorId}`;
+    let itemSnap;
+    try {
+      itemSnap = await getDoc(itemRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, itemPath);
+    }
+
+    if (itemSnap.exists()) {
+      const existingData = itemSnap.data() as Record<string, unknown>;
+      if (existingData.state === 'completed') {
+        const itemPatch = buildBatchItemDataTimeUpdateData(
+          normalizedDataTime,
+          new Date().toISOString()
+        );
+        const batchOp = writeBatch(db);
+        batchOp.update(doc(db, 'vendors', vendorId), {
+          ...payload,
+          updatedAt: serverTimestamp(),
+        });
+        batchOp.update(itemRef, {
+          ...itemPatch,
+          updatedAt: serverTimestamp(),
+        });
+        try {
+          await batchOp.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, itemPath);
+        }
+        return mapBatchItemDoc({
+          ...existingData,
+          ...itemPatch,
+        });
+      }
+    }
+  }
+
   try {
     await updateDoc(doc(db, 'vendors', vendorId), {
       ...payload,
@@ -365,6 +422,7 @@ export async function updateVendorDoc(
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
+  return null;
 }
 
 export async function deleteVendorDoc(vendorId: string): Promise<void> {

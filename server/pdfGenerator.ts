@@ -2,7 +2,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
-import { formatMinguoDateTime } from '../src/utils/pccParser.ts';
+import {
+  formatMinguoDateTime,
+  formatTaxIdParenText,
+  hasDisplayVendorStatus,
+} from '../src/utils/pccParser.ts';
 import type { ParsedPccResult } from '../src/types/pcc.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -138,8 +142,10 @@ export async function generateVendorPdfBuffer(params: {
       '查詢特定條件為',
       result.noTaxId || !result.taxId
         ? '廠商代碼：\n（勾選無法查得廠商代碼）'
-        : `廠商代碼： ${result.taxId}\n( ${result.name} )`,
-      `廠商現況： ${result.vendorStatusText}`,
+        : `廠商代碼： ${result.taxId}\n${formatTaxIdParenText(result)}`,
+      ...(hasDisplayVendorStatus(result.vendorStatusText)
+        ? [`廠商現況： ${result.vendorStatusText}`]
+        : []),
       `廠商名稱： ${result.name}`,
     ];
 

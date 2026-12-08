@@ -62,6 +62,77 @@ export function validateVendorInput(input: {
   };
 }
 
+export function validateMinguoDateTimeInput(raw: string): {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+} {
+  const cleaned = cleanText(raw);
+  if (!cleaned) {
+    return { valid: false, normalized: '', error: '請輸入資料取得時間' };
+  }
+  if (cleaned.length > 40) {
+    return { valid: false, normalized: '', error: '資料取得時間長度不可超過 40 個字元' };
+  }
+
+  const match = cleaned.match(/^(\d{2,3})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!match) {
+    return {
+      valid: false,
+      normalized: '',
+      error: '格式應為民國年/月/日 時:分（例如：115/12/08 14:30）',
+    };
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return {
+      valid: false,
+      normalized: '',
+      error: '請輸入正確的民國年月日（月份 1–12、日期 1–31）',
+    };
+  }
+
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const datePart = `${match[1]}/${pad2(month)}/${pad2(day)}`;
+
+  if (match[4] === undefined) {
+    return { valid: true, normalized: datePart };
+  }
+
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return {
+      valid: false,
+      normalized: '',
+      error: '請輸入正確的時間（小時 00–23、分鐘 00–59）',
+    };
+  }
+
+  if (match[6] !== undefined) {
+    const second = Number(match[6]);
+    if (second < 0 || second > 59) {
+      return {
+        valid: false,
+        normalized: '',
+        error: '請輸入正確的時間秒數（00–59）',
+      };
+    }
+    return {
+      valid: true,
+      normalized: `${datePart} ${pad2(hour)}:${pad2(minute)}:${pad2(second)}`,
+    };
+  }
+
+  return {
+    valid: true,
+    normalized: `${datePart} ${pad2(hour)}:${pad2(minute)}`,
+  };
+}
+
 export function sanitizePdfFilename(taxId: string, name: string, noTaxId?: boolean): string {
   const safeId = noTaxId || !taxId.trim() ? '無統編' : taxId.trim().replace(/[^A-Za-z0-9_-]/g, '');
   const safeName = name
@@ -174,14 +245,15 @@ export function parsePccResultHtml(
   const dataTime = cleanText($('#dataTime').text()) || formatMinguoDateTime();
 
   // Extract 廠商現況 and condition metadata from #printArea summary table
-  let vendorStatusText = '未提供';
+  let vendorStatusText = '';
   let parsedTaxId = fallbackQuery.taxId;
   let parsedName = fallbackQuery.name;
+  let taxIdNote = '';
 
   printArea.find('table').first().find('td').each((_, td) => {
     const text = cleanText($(td).text());
     if (text.startsWith('廠商現況：')) {
-      vendorStatusText = cleanText(text.replace('廠商現況：', '')) || '無現況資料';
+      vendorStatusText = cleanText(text.replace('廠商現況：', ''));
     } else if (text.startsWith('廠商名稱：')) {
       const extracted = cleanText(text.replace('廠商名稱：', ''));
       if (extracted) parsedName = extracted;
@@ -189,6 +261,10 @@ export function parsePccResultHtml(
       const rawCode = cleanText(text.replace('廠商代碼：', ''));
       const m = rawCode.match(/^([A-Za-z0-9]+)/);
       if (m && m[1]) parsedTaxId = m[1];
+      const parenMatch = rawCode.match(/\(([^)]+)\)/);
+      if (parenMatch && parenMatch[1]) {
+        taxIdNote = cleanText(parenMatch[1]);
+      }
     }
   });
 
@@ -229,11 +305,30 @@ export function parsePccResultHtml(
     name: parsedName,
     noTaxId: Boolean(fallbackQuery.noTaxId),
     vendorStatusText,
+    taxIdNote: taxIdNote || null,
     dataTime,
     recordCount,
     isRejected: recordCount > 0 || records.length > 0,
     records,
   };
+}
+
+export function hasDisplayVendorStatus(statusText?: string | null): boolean {
+  const trimmed = statusText ? statusText.trim() : '';
+  return Boolean(trimmed && trimmed !== '未提供' && trimmed !== '無現況資料');
+}
+
+export function formatTaxIdParenText(
+  result: Pick<ParsedPccResult, 'name' | 'taxIdNote' | 'vendorStatusText'>
+): string {
+  const note = result.taxIdNote ? result.taxIdNote.trim() : '';
+  if (note) {
+    return note === '公司登記或商業登記查無登記資料' ? `(${note})` : `( ${note} )`;
+  }
+  if ((result.vendorStatusText ?? '').trim() === '未提供') {
+    return '(公司登記或商業登記查無登記資料)';
+  }
+  return `( ${result.name} )`;
 }
 
 export function buildOfficialPrintHtml(
@@ -242,7 +337,13 @@ export function buildOfficialPrintHtml(
 ): string {
   const taxIdHtml = result.noTaxId || !result.taxId
     ? `廠商代碼：<br>（勾選無法查得廠商代碼）`
-    : `廠商代碼： ${escapeHtml(result.taxId)}<br>( ${escapeHtml(result.name)} )`;
+    : `廠商代碼： ${escapeHtml(result.taxId)}<br>${escapeHtml(formatTaxIdParenText(result))}`;
+  const statusRowHtml = hasDisplayVendorStatus(result.vendorStatusText)
+    ? `
+              <tr>
+                <td>廠商現況： ${escapeHtml(result.vendorStatusText)}</td>
+              </tr>`
+    : '';
 
   const rowsHtml = result.records.length > 0
     ? result.records
@@ -412,10 +513,7 @@ export function buildOfficialPrintHtml(
               </tr>
               <tr>
                 <td>${taxIdHtml}</td>
-              </tr>
-              <tr>
-                <td>廠商現況： ${escapeHtml(result.vendorStatusText)}</td>
-              </tr>
+              </tr>${statusRowHtml}
               <tr>
                 <td>廠商名稱： ${escapeHtml(result.name)}</td>
               </tr>

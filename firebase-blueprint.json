@@ -82,6 +82,11 @@
           "maxLength": 120,
           "description": "Company status text returned by PCC."
         },
+        "lastTaxIdNote": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Registry note or registered name inside parentheses returned by PCC under taxId."
+        },
         "lastPdfBatchId": {
           "type": "string",
           "maxLength": 80,
@@ -251,6 +256,11 @@
           "type": "string",
           "maxLength": 120,
           "description": "Company status text returned by PCC."
+        },
+        "taxIdNote": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Registry note or registered name inside parentheses returned by PCC under taxId."
         },
         "dataTime": {
           "type": "string",

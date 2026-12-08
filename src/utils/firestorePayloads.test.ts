@@ -5,6 +5,7 @@ import {
   SEED_VENDORS,
   WORKSPACE_ID,
   buildBatchCreateData,
+  buildBatchItemDataTimeUpdateData,
   buildBatchItemSuccessData,
   buildVendorCreateData,
   buildVendorEditData,
@@ -96,3 +97,33 @@ test('SEED_VENDORS all pass buildVendorCreateData validation', () => {
     assert.equal(built.name, seed.name);
   }
 });
+
+test('buildVendorEditData supports optional lastMinguoTime clamping and buildBatchItemDataTimeUpdateData validates non-empty time', () => {
+  const withoutTime = buildVendorEditData({
+    taxId: '22099131',
+    name: '台灣積體電路製造股份有限公司',
+    noTaxId: false,
+  });
+  assert.equal('lastMinguoTime' in withoutTime, false);
+
+  const withTime = buildVendorEditData({
+    taxId: '22099131',
+    name: '台灣積體電路製造股份有限公司',
+    noTaxId: false,
+    lastMinguoTime: ' 115/12/08 15:30 ',
+  });
+  assert.equal('lastMinguoTime' in withTime, true);
+  if ('lastMinguoTime' in withTime) {
+    assert.equal(withTime.lastMinguoTime, '115/12/08 15:30');
+  }
+
+  const itemTimePatch = buildBatchItemDataTimeUpdateData(
+    ' 115/12/08 15:30 ',
+    '2026-12-08T07:30:00.000Z'
+  );
+  assert.equal(itemTimePatch.dataTime, '115/12/08 15:30');
+  assert.equal(itemTimePatch.completedAt, '2026-12-08T07:30:00.000Z');
+
+  assert.throws(() => buildBatchItemDataTimeUpdateData('   ', '2026-12-08T07:30:00.000Z'));
+});
+

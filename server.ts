@@ -69,7 +69,9 @@ function normalizeParsedResult(raw: unknown): ParsedPccResult | null {
     vendorStatusText:
       typeof obj.vendorStatusText === 'string' && obj.vendorStatusText.trim()
         ? obj.vendorStatusText.trim()
-        : '未提供',
+        : '',
+    taxIdNote:
+      typeof obj.taxIdNote === 'string' && obj.taxIdNote.trim() ? obj.taxIdNote.trim() : null,
     dataTime:
       typeof obj.dataTime === 'string' && obj.dataTime.trim()
         ? obj.dataTime.trim()

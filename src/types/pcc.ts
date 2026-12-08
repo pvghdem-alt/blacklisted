@@ -14,6 +14,7 @@ export interface Vendor {
   lastStatus: VendorQueryStatus;
   lastRecordCount: number | null;
   lastVendorStatusText: string | null;
+  lastTaxIdNote?: string | null;
   lastPdfBatchId: string | null;
   lastPdfFilename: string | null;
 }
@@ -35,6 +36,7 @@ export interface ParsedPccResult {
   name: string;
   noTaxId: boolean;
   vendorStatusText: string;
+  taxIdNote?: string | null;
   dataTime: string;
   recordCount: number;
   isRejected: boolean;
@@ -51,6 +53,7 @@ export interface BatchItemResult {
   state: BatchItemState;
   queryStatus: VendorQueryStatus;
   vendorStatusText: string | null;
+  taxIdNote?: string | null;
   dataTime: string | null;
   recordCount: number;
   records: PccRejectedRecord[];

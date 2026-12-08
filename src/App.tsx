@@ -52,6 +52,7 @@ import {
 } from './utils/autoRefresh.ts';
 import {
   formatMinguoDateTime,
+  hasDisplayVendorStatus,
   parseBulkVendorText,
   sanitizePdfFilename,
 } from './utils/pccParser.ts';
@@ -113,6 +114,7 @@ export default function App() {
     type: 'success' | 'error';
     text: string;
     needsReload?: boolean;
+    previewItem?: BatchItemResult;
   } | null>(null);
 
   const isBatchRunning = activeBatch?.status === 'running';
@@ -253,6 +255,22 @@ export default function App() {
     });
   };
 
+  const executeDownloadPdfItem = useCallback(async (item: BatchItemResult) => {
+    if (!item.pdfFilename) return;
+    const printedAtMinguo = item.completedAt
+      ? formatMinguoDateTime(new Date(item.completedAt))
+      : formatMinguoDateTime();
+    await apiDownloadFile('/api/pcc/pdf', item.pdfFilename, 'pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        result: batchItemToParsedResult(item),
+        printedAtMinguo,
+        filename: item.pdfFilename,
+      }),
+    });
+  }, []);
+
   const handleSaveVendor = async (payload: {
     id?: string;
     taxId: string;
@@ -260,11 +278,68 @@ export default function App() {
     noTaxId: boolean;
     category: string;
     note: string;
+    lastMinguoTime?: string | null;
+    regeneratePdf?: boolean;
   }) => {
     const isEdit = Boolean(payload.id);
 
     if (isEdit) {
-      await updateVendorDoc(payload.id!, payload);
+      const targetVendor = vendors.find((v) => v.id === payload.id) ?? editingVendor;
+      const lastPdfBatchId = targetVendor?.lastPdfBatchId ?? null;
+      const timeChanged =
+        payload.lastMinguoTime !== undefined &&
+        payload.lastMinguoTime !== (targetVendor?.lastMinguoTime ?? null);
+      const syncBatchItemTime = Boolean(
+        lastPdfBatchId && (payload.regeneratePdf || timeChanged)
+      );
+
+      const updatedItem = await updateVendorDoc(payload.id!, {
+        taxId: payload.taxId,
+        name: payload.name,
+        noTaxId: payload.noTaxId,
+        category: payload.category,
+        note: payload.note,
+        ...(payload.lastMinguoTime !== undefined
+          ? { lastMinguoTime: payload.lastMinguoTime }
+          : {}),
+        lastPdfBatchId,
+        syncBatchItemTime,
+      });
+
+      if (updatedItem && lastPdfBatchId) {
+        setBatchItemsMap((prev) => {
+          const list = prev[lastPdfBatchId];
+          if (!list) return prev;
+          return {
+            ...prev,
+            [lastPdfBatchId]: list.map((item) =>
+              item.vendorId === updatedItem.vendorId ? updatedItem : item
+            ),
+          };
+        });
+        setActiveBatch((prev) => {
+          if (!prev || prev.batchId !== lastPdfBatchId) return prev;
+          return {
+            ...prev,
+            items: prev.items.map((item) =>
+              item.vendorId === updatedItem.vendorId ? updatedItem : item
+            ),
+          };
+        });
+      }
+
+      if (payload.regeneratePdf) {
+        if (!updatedItem) {
+          throw new Error('找不到該廠商的查詢存檔明細（可能已被刪除），請重新執行一次查詢。');
+        }
+        await executeDownloadPdfItem(updatedItem);
+        setBannerMessage({
+          type: 'success',
+          text: `已將「${payload.name}」資料取得時間修正為 ${updatedItem.dataTime}，並重新產出 PDF`,
+          previewItem: updatedItem,
+        });
+        return;
+      }
     } else {
       const newId = await createVendorDoc(vendors, payload);
       setSelectedIds((prev) => new Set(prev).add(newId));
@@ -335,29 +410,20 @@ export default function App() {
     }
   };
 
-  const handleDownloadPdfItem = useCallback(async (item: BatchItemResult) => {
-    if (!item.pdfFilename) return;
-    const printedAtMinguo = item.completedAt
-      ? formatMinguoDateTime(new Date(item.completedAt))
-      : formatMinguoDateTime();
-    try {
-      await apiDownloadFile('/api/pcc/pdf', item.pdfFilename, 'pdf', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          result: batchItemToParsedResult(item),
-          printedAtMinguo,
-          filename: item.pdfFilename,
-        }),
-      });
-    } catch (err) {
-      setBannerMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : '下載 PDF 失敗，請稍後再試',
-        needsReload: err instanceof ApiClientError && err.code === 'AUTH_EXPIRED',
-      });
-    }
-  }, []);
+  const handleDownloadPdfItem = useCallback(
+    async (item: BatchItemResult) => {
+      try {
+        await executeDownloadPdfItem(item);
+      } catch (err) {
+        setBannerMessage({
+          type: 'error',
+          text: err instanceof Error ? err.message : '下載 PDF 失敗，請稍後再試',
+          needsReload: err instanceof ApiClientError && err.code === 'AUTH_EXPIRED',
+        });
+      }
+    },
+    [executeDownloadPdfItem]
+  );
 
   const handleDownloadZip = useCallback(async (batchId: string, items: BatchItemResult[]) => {
     const ready = items.filter((item) => Boolean(item.pdfFilename));
@@ -565,6 +631,7 @@ export default function App() {
           itemSuccess: {
             queryStatus,
             vendorStatusText: parsed.vendorStatusText,
+            taxIdNote: parsed.taxIdNote ?? null,
             dataTime: parsed.dataTime,
             recordCount: parsed.recordCount,
             records: parsed.records,
@@ -575,7 +642,8 @@ export default function App() {
             lastStatus: queryStatus,
             lastMinguoTime: parsed.dataTime,
             lastRecordCount: parsed.recordCount,
-            lastVendorStatusText: parsed.vendorStatusText,
+            lastVendorStatusText: parsed.vendorStatusText || null,
+            lastTaxIdNote: parsed.taxIdNote ?? null,
             lastPdfBatchId: batchId,
             lastPdfFilename: uniqueFilename,
             lastCheckedAt: completedAt,
@@ -587,7 +655,8 @@ export default function App() {
 
         current.state = 'completed';
         current.queryStatus = queryStatus;
-        current.vendorStatusText = parsed.vendorStatusText;
+        current.vendorStatusText = parsed.vendorStatusText || null;
+        current.taxIdNote = parsed.taxIdNote ?? null;
         current.dataTime = parsed.dataTime;
         current.recordCount = parsed.recordCount;
         current.records = parsed.records;
@@ -887,6 +956,16 @@ export default function App() {
             >
               <span>{bannerMessage.text}</span>
               <div className="flex items-center gap-3 shrink-0">
+                {bannerMessage.previewItem && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewItem(bannerMessage.previewItem!)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-900 bg-white border border-emerald-300 rounded hover:bg-emerald-100 transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>預覽更新版 PDF</span>
+                  </button>
+                )}
                 {bannerMessage.needsReload && (
                   <button
                     type="button"
@@ -1080,21 +1159,29 @@ export default function App() {
                                 <div className="font-medium text-slate-900 text-sm">
                                   {vendor.name}
                                 </div>
-                                {(vendor.category || vendor.note || vendor.lastVendorStatusText) && (
-                                  <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
-                                    {vendor.category && <span>{vendor.category}</span>}
-                                    {vendor.category && (vendor.note || vendor.lastVendorStatusText) && (
-                                      <span aria-hidden="true">·</span>
-                                    )}
-                                    {vendor.note && <span>{vendor.note}</span>}
-                                    {vendor.note && vendor.lastVendorStatusText && (
-                                      <span aria-hidden="true">·</span>
-                                    )}
-                                    {vendor.lastVendorStatusText && (
-                                      <span>現況：{vendor.lastVendorStatusText}</span>
-                                    )}
-                                  </div>
-                                )}
+                                {(() => {
+                                  const statusBadgeText = hasDisplayVendorStatus(vendor.lastVendorStatusText)
+                                    ? `現況：${vendor.lastVendorStatusText}`
+                                    : vendor.lastTaxIdNote === '公司登記或商業登記查無登記資料'
+                                    ? vendor.lastTaxIdNote
+                                    : '';
+                                  if (!vendor.category && !vendor.note && !statusBadgeText) {
+                                    return null;
+                                  }
+                                  return (
+                                    <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
+                                      {vendor.category && <span>{vendor.category}</span>}
+                                      {vendor.category && (vendor.note || statusBadgeText) && (
+                                        <span aria-hidden="true">·</span>
+                                      )}
+                                      {vendor.note && <span>{vendor.note}</span>}
+                                      {vendor.note && statusBadgeText && (
+                                        <span aria-hidden="true">·</span>
+                                      )}
+                                      {statusBadgeText && <span>{statusBadgeText}</span>}
+                                    </div>
+                                  );
+                                })()}
                               </td>
 
                               <td className="px-3 py-2.5 whitespace-nowrap">

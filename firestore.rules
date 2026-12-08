@@ -43,7 +43,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'workspaceId', 'taxId', 'name', 'noTaxId', 'category', 'note',
           'lastStatus', 'lastMinguoTime', 'lastRecordCount', 'lastVendorStatusText',
-          'lastPdfBatchId', 'lastPdfFilename', 'lastCheckedAt', 'createdAt', 'updatedAt'
+          'lastTaxIdNote', 'lastPdfBatchId', 'lastPdfFilename', 'lastCheckedAt', 'createdAt', 'updatedAt'
         ]) &&
         data.workspaceId == 'default' &&
         data.taxId is string && data.taxId.size() <= 10 && data.taxId.matches('^[A-Z0-9]{0,10}$') &&
@@ -55,6 +55,7 @@ service cloud.firestore {
         isOptionalString(data.lastMinguoTime, 40) &&
         isOptionalInt(data.lastRecordCount, 0, 1000) &&
         isOptionalString(data.lastVendorStatusText, 120) &&
+        (!('lastTaxIdNote' in data) || isOptionalString(data.lastTaxIdNote, 160)) &&
         isOptionalString(data.lastPdfBatchId, 80) &&
         isOptionalString(data.lastPdfFilename, 120) &&
         isOptionalString(data.lastCheckedAt, 40) &&
@@ -93,7 +94,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'workspaceId', 'batchId', 'vendorId', 'taxId', 'name', 'noTaxId',
-          'state', 'queryStatus', 'vendorStatusText', 'dataTime',
+          'state', 'queryStatus', 'vendorStatusText', 'taxIdNote', 'dataTime',
           'recordCount', 'records', 'pdfFilename', 'pdfSizeBytes',
           'errorMessage', 'completedAt', 'createdAt', 'updatedAt'
         ]) &&
@@ -106,6 +107,7 @@ service cloud.firestore {
         data.state in ['pending', 'querying', 'generating_pdf', 'completed', 'failed'] &&
         data.queryStatus in ['unqueried', 'clean', 'rejected', 'error'] &&
         isOptionalString(data.vendorStatusText, 120) &&
+        (!('taxIdNote' in data) || isOptionalString(data.taxIdNote, 160)) &&
         isOptionalString(data.dataTime, 40) &&
         data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 1000 &&
         data.records is list && data.records.size() <= 50 && (data.records.size() == 0 || data.records[0] is map) &&
@@ -149,11 +151,11 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'taxId', 'name', 'noTaxId', 'category', 'note', 'updatedAt'
+            'taxId', 'name', 'noTaxId', 'category', 'note', 'lastMinguoTime', 'updatedAt'
           ]) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'lastStatus', 'lastMinguoTime', 'lastRecordCount', 'lastVendorStatusText',
-            'lastPdfBatchId', 'lastPdfFilename', 'lastCheckedAt', 'updatedAt'
+            'lastTaxIdNote', 'lastPdfBatchId', 'lastPdfFilename', 'lastCheckedAt', 'updatedAt'
           ])
         );
       allow delete: if isValidId(vendorId) && existing().workspaceId == 'default';
@@ -206,7 +208,6 @@ service cloud.firestore {
         allow update: if isValidId(batchId) &&
           isValidId(itemId) &&
           isValidBatchItem(incoming(), batchId) &&
-          !(existing().state in ['completed', 'failed']) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().batchId == existing().batchId &&
           incoming().vendorId == existing().vendorId &&
@@ -217,11 +218,26 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/batches/$(batchId)) &&
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['state', 'updatedAt']) ||
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'state', 'queryStatus', 'vendorStatusText', 'dataTime', 'recordCount', 'records',
-              'pdfFilename', 'pdfSizeBytes', 'errorMessage', 'completedAt', 'updatedAt'
-            ])
+            (
+              !(existing().state in ['completed', 'failed']) &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['state', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'state', 'queryStatus', 'vendorStatusText', 'taxIdNote', 'dataTime',
+                  'recordCount', 'records', 'pdfFilename', 'pdfSizeBytes', 'errorMessage',
+                  'completedAt', 'updatedAt'
+                ])
+              )
+            ) ||
+            (
+              existing().state == 'completed' &&
+              incoming().state == existing().state &&
+              incoming().queryStatus == existing().queryStatus &&
+              incoming().dataTime is string &&
+              incoming().dataTime.size() >= 1 &&
+              incoming().dataTime.size() <= 40 &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['dataTime', 'completedAt', 'updatedAt'])
+            )
           );
         allow delete: if isValidId(batchId) &&
           isValidId(itemId) &&
